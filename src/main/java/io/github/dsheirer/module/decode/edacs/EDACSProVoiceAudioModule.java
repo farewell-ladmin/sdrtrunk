@@ -26,11 +26,13 @@ import io.github.dsheirer.audio.squelch.SquelchStateEvent;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.sample.Listener;
-import io.github.dsheirer.preference.UserPreferences;
+import io.github.dsheirer.settings.Settings;
+import java.util.List;
+import jmbe.frame.CorrectedProVoiceFrame;
 
 /**
  * Audio module for EDACS ProVoice traffic channels.  Converts the 4 IMBE 7100 voice frames of each ProVoice voice
- * message to audio with the JMBE library's PROVOICE codec.
+ * message to audio with the JMBE library's PROVOICE codec, which is in JMBE version 3.0.0 and later.
  */
 public class EDACSProVoiceAudioModule extends JmbeAudioModule
 {
@@ -38,9 +40,9 @@ public class EDACSProVoiceAudioModule extends JmbeAudioModule
     private final SquelchStateListener mSquelchStateListener = new SquelchStateListener();
     private final EDACSProVoiceEncryptionTracker mEncryptionTracker = new EDACSProVoiceEncryptionTracker();
 
-    public EDACSProVoiceAudioModule(UserPreferences userPreferences, AliasList aliasList)
+    public EDACSProVoiceAudioModule(Settings settings, AliasList aliasList)
     {
-        super(userPreferences, aliasList, DEFAULT_TIMESLOT);
+        super(settings, aliasList, DEFAULT_TIMESLOT);
     }
 
     @Override
@@ -79,9 +81,15 @@ public class EDACSProVoiceAudioModule extends JmbeAudioModule
                 return;
             }
 
-            for(byte[] frame : voice.getIMBEFrames())
+            List<byte[]> frames = voice.getIMBEFrames();
+
+            //Only error correct the frames in sdrtrunk when the JMBE library (version 3+) can synthesize from them
+            List<CorrectedProVoiceFrame> correctedFrames = isCorrectedFrameSupported() ?
+                voice.getCorrectedIMBEFrames() : null;
+
+            for(int x = 0; x < frames.size(); x++)
             {
-                addAudio(getAudioCodec().getAudio(frame));
+                addAudio(getAudio(frames.get(x), correctedFrames != null ? correctedFrames.get(x) : null));
             }
         }
     }

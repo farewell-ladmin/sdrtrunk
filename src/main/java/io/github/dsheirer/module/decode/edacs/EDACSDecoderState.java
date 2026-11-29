@@ -37,6 +37,7 @@ import io.github.dsheirer.module.decode.edacs.message.ea.SiteId;
 import io.github.dsheirer.module.decode.edacs.message.ea.SystemInformation;
 import io.github.dsheirer.module.decode.edacs.message.ea.VoiceChannelGrant;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
+import io.github.dsheirer.module.decode.event.ActivitySummary;
 
 /**
  * Decoder state for an EDACS control channel or ProVoice working (traffic) channel.
@@ -256,14 +257,15 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     @Override
     public String getActivitySummary()
     {
-        StringBuilder sb = new StringBuilder();
-        sb.append("Decoder:\tEDACS\n");
-        sb.append("System ID:\t").append(mSystemId != 0 ? String.format("0x%04X", mSystemId) : "").append("\n");
-        sb.append("Site ID:\t").append(mSiteIdDecoded ? mSiteId : "").append("\n");
-        sb.append("Area:\t").append(mSiteIdDecoded ? mArea : "").append("\n");
-        sb.append("Control Channel LCN:\t").append(mControlChannelLcn != 0 ? mControlChannelLcn : "").append("\n");
-        sb.append("Messages:\t").append(mMessageCount).append("\n");
-        return sb.toString();
+        ActivitySummary summary = new ActivitySummary("EDACS");
+        summary.section("Site");
+        summary.field("System ID", mSystemId != 0 ? String.format("0x%04X", mSystemId) : null);
+        summary.field("Site ID", mSiteIdDecoded ? mSiteId : null);
+        summary.field("Area", mSiteIdDecoded ? mArea : null);
+        summary.field("Control Channel LCN", mControlChannelLcn != 0 ? mControlChannelLcn : null);
+        summary.section("Messages");
+        summary.field("Decoded", mMessageCount);
+        return summary.toString();
     }
 
     @Override

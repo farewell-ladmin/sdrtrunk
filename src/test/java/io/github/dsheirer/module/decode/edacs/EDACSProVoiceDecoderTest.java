@@ -33,6 +33,7 @@ import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import jmbe.frame.CorrectedProVoiceFrame;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -255,6 +256,28 @@ class EDACSProVoiceDecoderTest
         assertEquals(1, messages.stream().filter(m -> m instanceof EndOfTransmission).count());
         assertEquals(EndOfTransmission.class, messages.getLast().getClass(),
             "the end of transmission follows the last voice frame");
+    }
+
+    @Test
+    void providesCorrectedVoiceFrames()
+    {
+        List<IMessage> messages = decode(samples(frames(FRAMES, VOICE_MARKER), 0));
+        int checked = 0;
+
+        for(IMessage message : messages)
+        {
+            if(message instanceof VoiceMessage voice)
+            {
+                List<CorrectedProVoiceFrame> corrected = voice.getCorrectedIMBEFrames();
+                assertEquals(4, voice.getIMBEFrames().size());
+                assertEquals(21, voice.getIMBEFrames().getFirst().length);
+                assertEquals(4, corrected.size(), "one corrected frame for each voice frame");
+                assertSame(corrected, voice.getCorrectedIMBEFrames(), "the corrected frames are cached");
+                checked++;
+            }
+        }
+
+        assertEquals(FRAMES, checked);
     }
 
     @Test

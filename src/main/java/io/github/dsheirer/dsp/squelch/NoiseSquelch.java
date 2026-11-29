@@ -428,19 +428,17 @@ public class NoiseSquelch implements INoiseSquelchController
                     squelchCloseIndex = findTransition(x);
 
                     //Broadcast the partial audio segment ending at the transition point.
-                    if(mSquelchOpenIndex < squelchCloseIndex)
+                    //Only broadcast the truncated audio samples when we're not in squelch override
+                    if(mSquelchOpenIndex < squelchCloseIndex && !mSquelchOverride)
                     {
-                        //Only broadcast the truncated audio samples when we're not in squelch override
-                        if(!mSquelchOverride)
-                        {
-                            broadcast(mSquelchOpenIndex, squelchCloseIndex);
-                        }
+                        broadcast(mSquelchOpenIndex, squelchCloseIndex);
+                    }
 
-                        // Only broadcast squelch if no tail, otherwise tail handler will do it
-                        if(mSquelchTailSamples <= 0)
-                        {
-                            broadcast(SquelchState.SQUELCH);
-                        }
+                    //Fork: when a squelch tail is configured, the tail handler sends the squelch state when the tail
+                    //ends.  Otherwise always send it when the squelch closes.
+                    if(mSquelchTailSamples <= 0)
+                    {
+                        broadcast(SquelchState.SQUELCH);
                     }
 
                     mSquelchOpenIndex = 0;
@@ -535,17 +533,14 @@ public class NoiseSquelch implements INoiseSquelchController
             {
                 if(hysteresisCount == 0)
                 {
-                    hysteresisCount++;
                     transitionPointer = x;
                 }
-                else
-                {
-                    hysteresisCount++;
 
-                    if(hysteresisCount >= hysteresisThreshold)
-                    {
-                        return transitionPointer;
-                    }
+                hysteresisCount++;
+
+                if(hysteresisCount >= hysteresisThreshold)
+                {
+                    return transitionPointer;
                 }
             }
             else

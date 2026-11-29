@@ -27,7 +27,6 @@ import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.sample.Listener;
-import io.github.dsheirer.sample.real.IRealBufferProvider;
 
 /**
  * EDACS ProVoice working channel decoder.  Slices demodulated samples at 48 kHz, or 5 samples per symbol, into
@@ -37,7 +36,7 @@ import io.github.dsheirer.sample.real.IRealBufferProvider;
  * during a transmission, so a framer runs on each of the 5 sample phases.  The phases near the center of the symbol
  * decode the same frame within 5 samples of each other and the frame from the best of them is sent.
  */
-public class EDACSProVoiceDecoder extends AbstractEDACSDecoder implements IRealBufferProvider
+public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
 {
     private static final int PHASES = SAMPLES_PER_SYMBOL;
     private static final int SYNC_LENGTH = 32;
@@ -107,7 +106,7 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder implements IRealB
     private float mCandidateEyeOpening;
     private int mCandidatePhase;
     private int mCandidateSamplesRemaining;
-    private Listener<float[]> mDemodulatedBufferListener;
+    private Listener<float[]> mDemodulatedSampleListener;
 
     /**
      * Constructs an instance
@@ -150,24 +149,22 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder implements IRealB
         mCandidate = null;
     }
 
-    @Override
-    public void setBufferListener(Listener<float[]> listener)
+    /**
+     * Fork: sets the listener to receive the demodulated samples at 48 kHz, for the traffic demodulated audio
+     * recorder.
+     * @param listener to receive the samples, or null
+     */
+    public void setDemodulatedSampleListener(Listener<float[]> listener)
     {
-        mDemodulatedBufferListener = listener;
-    }
-
-    @Override
-    public void removeBufferListener()
-    {
-        mDemodulatedBufferListener = null;
+        mDemodulatedSampleListener = listener;
     }
 
     @Override
     public void process(float[] samples)
     {
-        if(mDemodulatedBufferListener != null)
+        if(mDemodulatedSampleListener != null)
         {
-            mDemodulatedBufferListener.receive(samples);
+            mDemodulatedSampleListener.receive(samples);
         }
 
         for(float sample : samples)

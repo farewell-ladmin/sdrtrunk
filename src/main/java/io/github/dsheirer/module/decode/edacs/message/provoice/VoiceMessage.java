@@ -24,6 +24,7 @@ import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import jmbe.frame.CorrectedProVoiceFrame;
 
 /**
  * EDACS ProVoice voice message with 4 IMBE 7100 voice frames, or 80 milliseconds of audio.
@@ -130,6 +131,7 @@ public class VoiceMessage extends FrameMessage
     }
 
     private List<byte[]> mIMBEFrames;
+    private List<CorrectedProVoiceFrame> mCorrectedIMBEFrames;
 
     /**
      * Constructs an instance
@@ -238,6 +240,25 @@ public class VoiceMessage extends FrameMessage
         }
 
         return mIMBEFrames;
+    }
+
+    /**
+     * Error corrected versions of the 4 IMBE 7100 voice frames from getIMBEFrames(), in the same order.  The frames
+     * are error corrected and derandomized once and cached.
+     */
+    public synchronized List<CorrectedProVoiceFrame> getCorrectedIMBEFrames()
+    {
+        if(mCorrectedIMBEFrames == null)
+        {
+            mCorrectedIMBEFrames = new ArrayList<>();
+
+            for(byte[] frame : getIMBEFrames())
+            {
+                mCorrectedIMBEFrames.add(CorrectedProVoiceFrame.correct(frame));
+            }
+        }
+
+        return mCorrectedIMBEFrames;
     }
 
     /**

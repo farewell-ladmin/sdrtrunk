@@ -25,14 +25,17 @@ import io.github.dsheirer.dsp.filter.decimate.IRealDecimationFilter;
 import io.github.dsheirer.dsp.filter.fir.real.IRealFilter;
 import io.github.dsheirer.dsp.fm.FmDemodulatorFactory;
 import io.github.dsheirer.dsp.fm.IDemodulator;
+import io.github.dsheirer.dsp.symbol.BinaryToByteBufferAssembler;
 import io.github.dsheirer.dsp.window.WindowType;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.FeedbackDecoder;
 import io.github.dsheirer.sample.Listener;
+import io.github.dsheirer.sample.buffer.IByteBufferProvider;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.sample.complex.IComplexSamplesListener;
 import io.github.dsheirer.source.ISourceEventListener;
 import io.github.dsheirer.source.SourceEvent;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /**
@@ -42,10 +45,11 @@ import java.util.Arrays;
  * per symbol, for the subclass to slice into symbols.
  *
  * As a FeedbackDecoder, this decoder measures the carrier offset from the symbols of each valid message and reports it
- * for automatic tuner PPM correction, and sends the symbols to the symbol view.
+ * for automatic tuner PPM correction, and sends the symbols to the symbol view.  As an IByteBufferProvider it provides
+ * the symbols for demodulated bit stream recording.
  */
-public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IComplexSamplesListener,
-    ISourceEventListener, Listener<ComplexSamples>
+public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IByteBufferProvider,
+    IComplexSamplesListener, ISourceEventListener, Listener<ComplexSamples>
 {
     protected static final int SAMPLES_PER_SYMBOL = 5;
     private static final double SYMBOL_RATE = 9600.0;
@@ -59,6 +63,7 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IC
     private static final int CHANNEL_FILTER_PASS = 6000;
     private static final int CHANNEL_FILTER_STOP = 8000;
     private static final int CHANNEL_FILTER_ATTENUATION = 60;
+    private static final int BYTE_BUFFER_SIZE = 512;
 
     /**
      * Settled symbols of each polarity that a carrier offset measurement requires.
@@ -88,6 +93,7 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IC
     private static final float SYMBOL_VIEW_MAXIMUM = (float)Math.PI;
 
     private final IDemodulator mDemodulator = FmDemodulatorFactory.getFmDemodulator();
+    private final BinaryToByteBufferAssembler mByteBufferAssembler = new BinaryToByteBufferAssembler(BYTE_BUFFER_SIZE);
     private IRealDecimationFilter mDecimationFilterI;
     private IRealDecimationFilter mDecimationFilterQ;
     private IRealFilter mBasebandFilterI;
@@ -240,6 +246,8 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IC
      */
     protected void symbol(boolean bit, boolean positive, float sample)
     {
+        mByteBufferAssembler.process(bit);
+
         if(++mSymbolCount > MAXIMUM_SYMBOL_COUNT)
         {
             resetSymbolMeasurement();
@@ -347,5 +355,23 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IC
             default:
                 break;
         }
+    }
+
+    @Override
+    public void setBufferListener(Listener<ByteBuffer> listener)
+    {
+        mByteBufferAssembler.setBufferListener(listener);
+    }
+
+    @Override
+    public void removeBufferListener(Listener<ByteBuffer> listener)
+    {
+        mByteBufferAssembler.removeBufferListener(listener);
+    }
+
+    @Override
+    public boolean hasBufferListeners()
+    {
+        return mByteBufferAssembler.hasBufferListeners();
     }
 }

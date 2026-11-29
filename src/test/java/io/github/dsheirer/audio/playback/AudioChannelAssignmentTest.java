@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.alias.AliasList;
 import io.github.dsheirer.audio.AudioSegment;
-import io.github.dsheirer.preference.UserPreferences;
+import io.github.dsheirer.settings.Settings;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -47,9 +47,9 @@ public class AudioChannelAssignmentTest
     @BeforeEach
     public void setup()
     {
-        UserPreferences userPreferences = new UserPreferences();
-        mLeft = new AudioChannel(userPreferences, "LEFT");
-        mRight = new AudioChannel(userPreferences, "RIGHT");
+        Settings settings = new Settings();
+        mLeft = new AudioChannel(settings, "LEFT");
+        mRight = new AudioChannel(settings, "RIGHT");
         mChannels = List.of(mLeft, mRight);
     }
 

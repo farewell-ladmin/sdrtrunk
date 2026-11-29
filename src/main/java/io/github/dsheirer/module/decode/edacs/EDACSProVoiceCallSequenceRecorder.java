@@ -31,7 +31,7 @@ import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.sample.Listener;
-import io.github.dsheirer.preference.UserPreferences;
+import io.github.dsheirer.settings.Settings;
 
 /**
  * Records EDACS ProVoice IMBE 7100 voice frames as MBE call sequences.  Each voice frame is recorded as the 21 bytes
@@ -52,9 +52,9 @@ public class EDACSProVoiceCallSequenceRecorder extends MBECallSequenceRecorder i
     private final MutableIdentifierCollection mIdentifierCollection = new MutableIdentifierCollection();
     private MBECallSequence mCallSequence;
 
-    public EDACSProVoiceCallSequenceRecorder(UserPreferences userPreferences, long channelFrequency, String system, String site)
+    public EDACSProVoiceCallSequenceRecorder(Settings settings, long channelFrequency, String system, String site)
     {
-        super(userPreferences, channelFrequency, system, site);
+        super(settings, channelFrequency, system, site);
     }
 
     @Override
