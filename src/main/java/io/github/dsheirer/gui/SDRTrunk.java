@@ -86,7 +86,8 @@ public class SDRTrunk implements Listener<TunerEvent>
     {
         if(Boolean.getBoolean("sdrtrunk.dev") && !checkSingleInstance())
         {
-            return;
+            //The JavaFX toolkit is already started and keeps the JVM alive, so exit instead of returning
+            System.exit(0);
         }
 
         try

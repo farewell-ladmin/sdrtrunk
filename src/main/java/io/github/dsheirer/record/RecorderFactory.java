@@ -112,7 +112,10 @@ public class RecorderFactory
                     }
                     break;
                 case TRAFFIC_DEMODULATED_AUDIO:
-                    if(channel.isTrafficChannel())
+                    //The recorder is 48 kHz, the rate of the ProVoice decoder's demodulated samples.  An analog
+                    //traffic channel provides 8 kHz audio from the NBFM decoder.
+                    if(channel.isTrafficChannel() && channel.getDecodeConfiguration() instanceof DecodeConfigEDACS edacs &&
+                        edacs.getVoiceMode() == VoiceMode.PROVOICE)
                     {
                         recorderModules.add(getDemodulatedAudioRecorder(channel.toString(), frequency, settings));
                     }

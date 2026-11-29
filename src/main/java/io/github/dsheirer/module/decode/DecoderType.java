@@ -76,7 +76,7 @@ public enum DecoderType
     /**
      * Decoders that produce a (recordable) bitstream
      */
-    public static final EnumSet<DecoderType> BITSTREAM_DECODERS = EnumSet.of(DMR, EDACS, MOTOROLA_TYPE_II, MPT1327, NXDN, P25_PHASE1,
+    public static final EnumSet<DecoderType> BITSTREAM_DECODERS = EnumSet.of(DMR, EDACS, MPT1327, NXDN, P25_PHASE1,
             P25_PHASE2);
 
     /**
