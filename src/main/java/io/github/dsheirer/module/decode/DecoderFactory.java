@@ -71,6 +71,7 @@ import io.github.dsheirer.module.decode.edacs.EDACSMessageFilter;
 import io.github.dsheirer.module.decode.edacs.EDACSProVoiceAudioModule;
 import io.github.dsheirer.module.decode.edacs.EDACSProVoiceDecoder;
 import io.github.dsheirer.module.decode.edacs.EDACSTrafficChannelManager;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.decode.moto.AnalogDeemphasis;
 import io.github.dsheirer.module.decode.moto.BandplanType;
 import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
@@ -550,7 +551,7 @@ public class DecoderFactory
             int voiceMarker = Integer.parseInt(DecodeConfigEDACS.PROVOICE_VOICE_MARKER_DEFAULT, 16);
             if(decodeConfig instanceof DecodeConfigEDACS edacsConfig)
             {
-                proVoice = edacsConfig.getVoiceMode() == DecodeConfigEDACS.VoiceMode.PROVOICE;
+                proVoice = edacsConfig.getVoiceMode() == VoiceMode.PROVOICE;
                 voiceMarker = edacsConfig.getProVoiceVoiceMarkerValue();
             }
             if(proVoice)

@@ -1,3 +1,22 @@
+/*
+ * *****************************************************************************
+ * Copyright (C) 2014-2026 Dennis Sheirer
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>
+ * ****************************************************************************
+ */
+
 package io.github.dsheirer.module.decode.edacs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -5,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 import com.google.common.eventbus.EventBus;
 import com.google.common.eventbus.Subscribe;
-import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.ChannelEvent;
 import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest;
@@ -14,7 +32,7 @@ import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.module.decode.edacs.channel.EDACSChannel;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSRadio;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
-import io.github.dsheirer.module.decode.edacs.message.EDACSMessage;
+import io.github.dsheirer.module.decode.edacs.message.ea.DigitalGroupCall;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -63,16 +81,23 @@ class EDACSTrafficChannelManagerTest
     private static EDACSTrafficChannelManager manager(Set<IDecodeEvent> events)
     {
         EDACSTrafficChannelManager manager = new EDACSTrafficChannelManager(4);
-        manager.createTrafficChannels(new Channel("MBTA", Channel.ChannelType.STANDARD), new DecodeConfigEDACS());
+        manager.createTrafficChannels(new Channel("EDACS", Channel.ChannelType.STANDARD), new DecodeConfigEDACS());
         manager.addDecodeEventListener(events::add);
         return manager;
     }
 
     private static EDACSChannel lcn1()
     {
-        EDACSChannel channel = new EDACSChannel(1);
-        channel.setFrequencyLookup(lcn -> FREQUENCY);
-        return channel;
+        return new EDACSChannel(1, FREQUENCY);
+    }
+
+    /**
+     * Creates a digital group call assignment or update on LCN 1.
+     */
+    private static DigitalGroupCall message(int talkgroup, int source, long timestamp, boolean update)
+    {
+        int word1 = (0x03 << 23) | (1 << 17) | (update ? 1 << 16 : 0) | talkgroup;
+        return new DigitalGroupCall(EDACSTestFrames.control(word1, source), false, timestamp);
     }
 
     private static void grant(EDACSTrafficChannelManager manager, EDACSChannel channel, int talkgroup, long timestamp)
@@ -83,11 +108,8 @@ class EDACSTrafficChannelManagerTest
     private static void grant(EDACSTrafficChannelManager manager, EDACSChannel channel, int talkgroup, long timestamp,
                               boolean update)
     {
-        EDACSMessage message = new EDACSMessage(EDACSMessageType.DIGITAL_GROUP_CALL, new CorrectedBinaryMessage(40),
-            timestamp);
-        message.setUpdate(update);
-        IdentifierCollection ic = new IdentifierCollection(List.of(new EDACSTalkgroup(talkgroup, Role.TO)));
-        manager.processChannelGrant(message, ic, channel);
+        IdentifierCollection ic = new IdentifierCollection(List.of(new EDACSTalkgroup(talkgroup)));
+        manager.processChannelGrant(message(talkgroup, 0, timestamp, update), ic, channel);
     }
 
     @Test
@@ -197,12 +219,9 @@ class EDACSTrafficChannelManagerTest
     private static void grant(EDACSTrafficChannelManager manager, EDACSChannel channel, int talkgroup, int source,
                               long timestamp, boolean update)
     {
-        EDACSMessage message = new EDACSMessage(EDACSMessageType.DIGITAL_GROUP_CALL, new CorrectedBinaryMessage(40),
-            timestamp);
-        message.setUpdate(update);
-        IdentifierCollection ic = new IdentifierCollection(List.of(new EDACSTalkgroup(talkgroup, Role.TO),
+        IdentifierCollection ic = new IdentifierCollection(List.of(new EDACSTalkgroup(talkgroup),
             new EDACSRadio(source, Role.FROM)));
-        manager.processChannelGrant(message, ic, channel);
+        manager.processChannelGrant(message(talkgroup, source, timestamp, update), ic, channel);
     }
 
     @Test
