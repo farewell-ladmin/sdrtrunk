@@ -84,12 +84,6 @@ public class SDRTrunk implements Listener<TunerEvent>
 
     public SDRTrunk()
     {
-        if(Boolean.getBoolean("sdrtrunk.dev") && !checkSingleInstance())
-        {
-            //The JavaFX toolkit is already started and keeps the JVM alive, so exit instead of returning
-            System.exit(0);
-        }
-
         try
         {
             initialize();
@@ -373,7 +367,7 @@ public class SDRTrunk implements Listener<TunerEvent>
      * Note: the user can change this setting to allow log files and other
      * files to reside elsewhere on the file system.
      */
-    private Path getHomePath()
+    private static Path getHomePath()
     {
         Path homePath = FileSystems.getDefault()
             .getPath(System.getProperty("user.home"), "SDRTrunk");
@@ -404,7 +398,7 @@ public class SDRTrunk implements Listener<TunerEvent>
      * application home directory. If a lock file exists and the PID is still alive, shows a warning
      * dialog and exits. If the PID is stale (process no longer running), takes the lock.
      */
-    private boolean checkSingleInstance()
+    private static boolean checkSingleInstance()
     {
         Path lockFile = getHomePath().resolve("sdrtrunk.lock");
         long currentPid = ProcessHandle.current().pid();
@@ -548,6 +542,13 @@ public class SDRTrunk implements Listener<TunerEvent>
      */
     public static void main(String[] args)
     {
+        //Fork: a development run only starts when no other instance is running.  This is checked before anything
+        //else is created, so that a rejected launch does not touch the files of the running instance.
+        if(Boolean.getBoolean("sdrtrunk.dev") && !checkSingleInstance())
+        {
+            System.exit(0);
+        }
+
         String version = SDRTrunk.class.getPackage().getImplementationVersion();
         Splash.showVersion(version != null ? "v" + version : null);
 
