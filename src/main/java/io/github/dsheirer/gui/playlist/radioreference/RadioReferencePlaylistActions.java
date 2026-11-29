@@ -116,8 +116,8 @@ public class RadioReferencePlaylistActions
         }
         else if(protocol.startsWith("edacs"))
         {
-            //EDACS narrowband and SCAT aren't supported (see RadioReferenceDecoder)
-            if(protocol.contains("narrowband") || protocol.contains("scat"))
+            //Only EDACS Extended Addressing is supported
+            if(!RadioReferenceDecoder.isExtendedAddressing(protocol))
             {
                 return EnumSet.noneOf(DecoderType.class);
             }

@@ -37,7 +37,7 @@ public enum DecoderType
     PASSPORT("Passport", "Passport", Protocol.PASSPORT),
     P25_PHASE1("P25 Phase 1", "P25-1", Protocol.APCO25),
     P25_PHASE2("P25 Phase 2", "P25-2", Protocol.APCO25_PHASE2),
-    EDACS("EDACS", "EDACS", Protocol.EDACS),
+    EDACS("EDACS Extended Addressing", "EDACS EA", Protocol.EDACS),
     MOTOROLA_TYPE_II("Motorola Type II", "Moto T2", Protocol.MOTOROLA_TYPE_II),
 
     //Auxiliary Decoders
