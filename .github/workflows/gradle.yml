@@ -9,9 +9,9 @@ name: Java CI with Gradle
 
 on:
   push:
-    branches: [ master ]
+    branches: [ master, "p25p1-all-zero-hdu-*-ci" ]
   pull_request:
-    branches: [ master ]
+    branches: [ master, "p25p1-all-zero-hdu-*-ci" ]
 
 jobs:
   build:
