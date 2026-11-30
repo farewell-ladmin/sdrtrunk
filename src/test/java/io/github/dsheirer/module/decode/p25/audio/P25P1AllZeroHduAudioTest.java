@@ -337,6 +337,17 @@ class P25P1AllZeroHduAudioTest
     }
 
     @Test
+    void clearTransmissionAfterAllZeroHduAndTerminatorsPlays()
+    {
+        //The most common sequence seen on air: an all-zero HDU between terminators, then a transmission that starts
+        //with its own unencrypted HDU.
+        Rig rig = new Rig();
+        rig.send(rig.tdu(), rig.zeroHdu(), rig.tdu(), rig.tdu(), rig.clearHdu(), rig.ldu1(), rig.clearLdu2(),
+            rig.ldu1(), rig.clearLdu2(), rig.tdu());
+        assertEquals(4, rig.ldusPlayed(), "every LDU of the clear transmission is played");
+    }
+
+    @Test
     void encryptedTransmissionThatStartsWithAllZeroHduIsNotPlayed()
     {
         Rig rig = new Rig();
