@@ -23,10 +23,12 @@ import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.module.Module;
 import io.github.dsheirer.module.decode.dmr.audio.DMRCallSequenceRecorder;
 import io.github.dsheirer.module.decode.nxdn.audio.NXDNCallSequenceRecorder;
+import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
 import io.github.dsheirer.module.decode.edacs.EDACSProVoiceCallSequenceRecorder;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.decode.p25.audio.P25P1CallSequenceRecorder;
 import io.github.dsheirer.module.decode.p25.audio.P25P2CallSequenceRecorder;
-import io.github.dsheirer.preference.UserPreferences;
+import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.record.binary.BinaryRecorder;
 import io.github.dsheirer.record.wave.ComplexSamplesWaveRecorder;
 import io.github.dsheirer.record.wave.IRecordingStatusListener;
@@ -60,11 +62,11 @@ public class RecorderFactory
 
     /**
      * Creates recorder modules based on the channel configuration details
-     * @param userPreferences
+     * @param settings
      * @param channel
      * @return
      */
-    public static List<Module> getRecorders(UserPreferences userPreferences, Channel channel)
+    public static List<Module> getRecorders(Settings settings, Channel channel)
     {
         List<Module> recorderModules = new ArrayList<>();
 
@@ -77,13 +79,13 @@ public class RecorderFactory
                 case BASEBAND:
                     if(channel.isStandardChannel())
                     {
-                        recorderModules.add(getBasebandRecorder(channel.toString(), frequency, userPreferences));
+                        recorderModules.add(getBasebandRecorder(channel.toString(), frequency, settings));
                     }
                     break;
                 case DEMODULATED_BIT_STREAM:
                     if(channel.isStandardChannel() && channel.getDecodeConfiguration().getDecoderType().providesBitstream())
                     {
-                        recorderModules.add(new BinaryRecorder(getRecordingBasePath(userPreferences),
+                        recorderModules.add(new BinaryRecorder(getRecordingBasePath(settings),
                                 StringUtils.replaceIllegalCharacters(channel.toString()),
                                 channel.getDecodeConfiguration().getDecoderType().getProtocol(),
                                 channel.getDecodeConfiguration().getBitRate(),
@@ -93,13 +95,16 @@ public class RecorderFactory
                 case TRAFFIC_BASEBAND:
                     if(channel.isTrafficChannel())
                     {
-                        recorderModules.add(getBasebandRecorder(channel.toString(), frequency, userPreferences));
+                        recorderModules.add(getBasebandRecorder(channel.toString(), frequency, settings));
                     }
                     break;
                 case TRAFFIC_DEMODULATED_BIT_STREAM:
-                    if(channel.isTrafficChannel() && channel.getDecodeConfiguration().getDecoderType().providesBitstream())
+                    //An EDACS traffic channel for an analog call uses the NBFM decoder, which has no bit stream
+                    if(channel.isTrafficChannel() && channel.getDecodeConfiguration().getDecoderType().providesBitstream() &&
+                        !(channel.getDecodeConfiguration() instanceof DecodeConfigEDACS edacs &&
+                            edacs.getVoiceMode() == VoiceMode.ANALOG))
                     {
-                        recorderModules.add(new BinaryRecorder(getRecordingBasePath(userPreferences),
+                        recorderModules.add(new BinaryRecorder(getRecordingBasePath(settings),
                                 StringUtils.replaceIllegalCharacters(channel.toString()),
                                 channel.getDecodeConfiguration().getDecoderType().getProtocol(),
                                 channel.getDecodeConfiguration().getBitRate(),
@@ -107,9 +112,12 @@ public class RecorderFactory
                     }
                     break;
                 case TRAFFIC_DEMODULATED_AUDIO:
-                    if(channel.isTrafficChannel())
+                    //The recorder is 48 kHz, the rate of the ProVoice decoder's demodulated samples.  An analog
+                    //traffic channel provides 8 kHz audio from the NBFM decoder.
+                    if(channel.isTrafficChannel() && channel.getDecodeConfiguration() instanceof DecodeConfigEDACS edacs &&
+                        edacs.getVoiceMode() == VoiceMode.PROVOICE)
                     {
-                        recorderModules.add(getDemodulatedAudioRecorder(channel.toString(), frequency, userPreferences));
+                        recorderModules.add(getDemodulatedAudioRecorder(channel.toString(), frequency, settings));
                     }
                     break;
                 case MBE_CALL_SEQUENCE:
@@ -119,23 +127,19 @@ public class RecorderFactory
                         switch(channel.getDecodeConfiguration().getDecoderType())
                         {
                             case DMR:
-                                recorderModules.add(new DMRCallSequenceRecorder(userPreferences, frequency,
+                                recorderModules.add(new DMRCallSequenceRecorder(settings, frequency,
                                         channel.getSystem(), channel.getSite()));
                                 break;
                             case NXDN:
-                                recorderModules.add(new NXDNCallSequenceRecorder(userPreferences, frequency,
+                                recorderModules.add(new NXDNCallSequenceRecorder(settings, frequency,
                                         channel.getSystem(), channel.getSite()));
                                 break;
                             case P25_PHASE1:
-                                recorderModules.add(new P25P1CallSequenceRecorder(userPreferences, frequency,
+                                recorderModules.add(new P25P1CallSequenceRecorder(settings, frequency,
                                     channel.getSystem(), channel.getSite()));
                                 break;
                             case P25_PHASE2:
-                                recorderModules.add(new P25P2CallSequenceRecorder(userPreferences, frequency,
-                                    channel.getSystem(), channel.getSite()));
-                                break;
-                            case EDACS:
-                                recorderModules.add(new EDACSProVoiceCallSequenceRecorder(userPreferences, frequency,
+                                recorderModules.add(new P25P2CallSequenceRecorder(settings, frequency,
                                     channel.getSystem(), channel.getSite()));
                                 break;
                         }
@@ -147,23 +151,23 @@ public class RecorderFactory
                         switch(channel.getDecodeConfiguration().getDecoderType())
                         {
                             case DMR:
-                                recorderModules.add(new DMRCallSequenceRecorder(userPreferences, frequency,
+                                recorderModules.add(new DMRCallSequenceRecorder(settings, frequency,
                                         channel.getSystem(), channel.getSite()));
                                 break;
                             case NXDN:
-                                recorderModules.add(new NXDNCallSequenceRecorder(userPreferences, frequency,
+                                recorderModules.add(new NXDNCallSequenceRecorder(settings, frequency,
                                         channel.getSystem(), channel.getSite()));
                                 break;
                             case P25_PHASE1:
-                                recorderModules.add(new P25P1CallSequenceRecorder(userPreferences, frequency,
+                                recorderModules.add(new P25P1CallSequenceRecorder(settings, frequency,
                                     channel.getSystem(), channel.getSite()));
                                 break;
                             case P25_PHASE2:
-                                recorderModules.add(new P25P2CallSequenceRecorder(userPreferences, frequency,
+                                recorderModules.add(new P25P2CallSequenceRecorder(settings, frequency,
                                     channel.getSystem(), channel.getSite()));
                                 break;
                             case EDACS:
-                                recorderModules.add(new EDACSProVoiceCallSequenceRecorder(userPreferences, frequency,
+                                recorderModules.add(new EDACSProVoiceCallSequenceRecorder(settings, frequency,
                                     channel.getSystem(), channel.getSite()));
                                 break;
                         }
@@ -197,9 +201,9 @@ public class RecorderFactory
     /**
      * Base path to recordings folder
      */
-    public static Path getRecordingBasePath(UserPreferences userPreferences)
+    public static Path getRecordingBasePath(Settings settings)
     {
-        return userPreferences.getDirectoryPreference().getDirectoryRecording();
+        return settings.getDirectorySettings().getDirectoryRecording();
     }
 
     /**
@@ -207,12 +211,12 @@ public class RecorderFactory
      * recording format.
      * @param channelName for the file name
      * @param frequency of the channel
-     * @param userPreferences for the recording directory and baseband record format
+     * @param settings for the recording directory and baseband record format
      */
-    public static ComplexSamplesWaveRecorder getBasebandRecorder(String channelName, long frequency, UserPreferences userPreferences)
+    public static ComplexSamplesWaveRecorder getBasebandRecorder(String channelName, long frequency, Settings settings)
     {
-        BasebandRecordFormat format = userPreferences.getRecordPreference().getBasebandRecordFormat();
-        Path directory = getRecordingBasePath(userPreferences);
+        BasebandRecordFormat format = settings.getRecordSettings().getBasebandRecordFormat();
+        Path directory = getRecordingBasePath(settings);
         String label = StringUtils.replaceIllegalCharacters(channelName);
 
         if(format == BasebandRecordFormat.SDRSHARP_IQ)
@@ -236,10 +240,10 @@ public class RecorderFactory
     /**
      * Constructs a mono demodulated/discriminator audio recorder for use in a processing chain.
      */
-    public static RealSamplesWaveRecorder getDemodulatedAudioRecorder(String channelName, long frequency, UserPreferences userPreferences)
+    public static RealSamplesWaveRecorder getDemodulatedAudioRecorder(String channelName, long frequency, Settings settings)
     {
         StringBuilder sb = new StringBuilder();
-        sb.append(getRecordingBasePath(userPreferences));
+        sb.append(getRecordingBasePath(settings));
         sb.append(File.separator);
         sb.append(TimeStamp.getTimeStamp("_"));
         sb.append("_");
@@ -254,15 +258,15 @@ public class RecorderFactory
      * Constructs a tuner baseband recorder, using the user's preferred baseband recording format.
      * @param tunerName (e.g. tuner class AIRSPY) used in the file name
      * @param frequency tuner center frequency
-     * @param userPreferences for the recording directory and baseband record format
+     * @param settings for the recording directory and baseband record format
      * @param statusListener to receive recording status updates
      */
     public static NativeBufferWaveRecorder getTunerRecorder(String tunerName, long frequency,
-                                                            UserPreferences userPreferences,
+                                                            Settings settings,
                                                             IRecordingStatusListener statusListener)
     {
-        BasebandRecordFormat format = userPreferences.getRecordPreference().getBasebandRecordFormat();
-        Path directory = getRecordingBasePath(userPreferences);
+        BasebandRecordFormat format = settings.getRecordSettings().getBasebandRecordFormat();
+        Path directory = getRecordingBasePath(settings);
         String tuner = StringUtils.replaceIllegalCharacters(tunerName);
 
         if(format == BasebandRecordFormat.SDRSHARP_IQ)

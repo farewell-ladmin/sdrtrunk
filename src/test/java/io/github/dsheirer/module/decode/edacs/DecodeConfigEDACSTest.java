@@ -21,6 +21,8 @@ package io.github.dsheirer.module.decode.edacs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -33,12 +35,12 @@ class DecodeConfigEDACSTest
     {
         //Auto follows the grant.  Analog as the default would play ProVoice calls through the analog decoder.
         DecodeConfigEDACS config = new DecodeConfigEDACS();
-        assertEquals(DecodeConfigEDACS.VoiceMode.AUTO, config.getVoiceMode());
-        assertEquals(DecodeConfigEDACS.VoiceMode.PROVOICE, config.resolveVoiceMode(true));
-        assertEquals(DecodeConfigEDACS.VoiceMode.ANALOG, config.resolveVoiceMode(false));
+        assertEquals(VoiceMode.AUTO, config.getVoiceMode());
+        assertEquals(VoiceMode.PROVOICE, config.resolveVoiceMode(true));
+        assertEquals(VoiceMode.ANALOG, config.resolveVoiceMode(false));
 
         config.setVoiceMode(null);
-        assertEquals(DecodeConfigEDACS.VoiceMode.AUTO, config.getVoiceMode());
+        assertEquals(VoiceMode.AUTO, config.getVoiceMode());
     }
 
     @Test
@@ -62,7 +64,7 @@ class DecodeConfigEDACSTest
         DecodeConfigEDACS config = new DecodeConfigEDACS();
         config.setProVoiceVoiceMarker("");
         assertEquals("", config.getProVoiceVoiceMarker());
-        assertEquals(DecodeConfigEDACS.PROVOICE_VOICE_MARKER_NONE, config.getProVoiceVoiceMarkerValue());
+        assertEquals(FrameMessage.VOICE_MARKER_NONE, config.getProVoiceVoiceMarkerValue());
     }
 
     @Test
@@ -104,5 +106,21 @@ class DecodeConfigEDACSTest
         assertEquals(853900000L, config.getFrequency(4));
         assertEquals(0L, config.getFrequency(5), "an LCN beyond the list");
         assertEquals(0L, config.getFrequency(0), "LCNs start at 1");
+    }
+
+    @Test
+    void malformedFrequenciesAreLcnsWithoutAFrequency()
+    {
+        DecodeConfigEDACS config = new DecodeConfigEDACS();
+        config.setLcnFrequencies(" 851175000 ,abc,,851225000,");
+        assertEquals(851175000L, config.getFrequency(1), "spaces are ignored");
+        assertEquals(0L, config.getFrequency(2), "not a number");
+        assertEquals(0L, config.getFrequency(3), "empty");
+        assertEquals(851225000L, config.getFrequency(4));
+        assertEquals(0L, config.getFrequency(5));
+
+        config.setLcnFrequencies(null);
+        assertEquals("", config.getLcnFrequencies());
+        assertEquals(0L, config.getFrequency(1));
     }
 }
