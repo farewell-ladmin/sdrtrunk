@@ -40,8 +40,9 @@ import io.github.dsheirer.module.decode.p25.phase1.message.ldu.EncryptionSyncPar
 import io.github.dsheirer.module.decode.p25.phase1.message.ldu.LDU1Message;
 import io.github.dsheirer.module.decode.p25.phase1.message.ldu.LDU2Message;
 import io.github.dsheirer.module.decode.p25.phase1.message.tdu.TDUMessage;
-import io.github.dsheirer.preference.UserPreferences;
+import io.github.dsheirer.settings.Settings;
 import java.lang.reflect.Proxy;
+import jmbe.frame.ICorrectedFrame;
 import jmbe.iface.IAudioCodec;
 import org.junit.jupiter.api.Test;
 
@@ -86,13 +87,19 @@ class P25P1AllZeroHduAudioTest
 
         CountingAudioModule()
         {
-            super(new UserPreferences(), new AliasList("test"));
+            super(new Settings(), new AliasList("test"));
         }
 
         @Override
         public IAudioCodec getAudioCodec()
         {
             return mCodec;
+        }
+
+        @Override
+        protected float[] getAudio(byte[] frame, ICorrectedFrame correctedFrame)
+        {
+            return new float[160];
         }
 
         @Override
