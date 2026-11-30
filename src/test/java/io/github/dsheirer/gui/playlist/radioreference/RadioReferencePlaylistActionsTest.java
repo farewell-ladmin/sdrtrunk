@@ -106,7 +106,11 @@ public class RadioReferencePlaylistActionsTest
     void forkSiteProtocols()
     {
         assertEquals(java.util.EnumSet.of(DecoderType.EDACS),
-            RadioReferencePlaylistActions.getSiteDecoderTypes(site("EDACS Networked", "Control")));
+            RadioReferencePlaylistActions.getSiteDecoderTypes(site("EDACS Extended Addressing", "Control")));
+        assertTrue(RadioReferencePlaylistActions.getSiteDecoderTypes(site("EDACS Standard", "Control")).isEmpty(),
+            "EDACS Standard is not supported");
+        assertTrue(RadioReferencePlaylistActions.getSiteDecoderTypes(site("EDACS Networked", "Control")).isEmpty(),
+            "EDACS Networked is not supported");
         assertTrue(RadioReferencePlaylistActions.getSiteDecoderTypes(site("EDACS Narrowband", "Control")).isEmpty(),
             "EDACS narrowband isn't supported");
         assertTrue(RadioReferencePlaylistActions.getSiteDecoderTypes(site("EDACS SCAT", "Control")).isEmpty(),
@@ -290,5 +294,23 @@ public class RadioReferencePlaylistActionsTest
         frequency.setFrequency(megahertz);
         frequency.setUse(use);
         return frequency;
+    }
+
+    @Test
+    void onlyExtendedAddressingNamesAreExtendedAddressing()
+    {
+        for(String name : List.of("Extended Addressing", "EDACS Extended Addressing", "EDACS Extended Addressing w/ESK",
+            "EDACS EA"))
+        {
+            assertTrue(RadioReferenceDecoder.isExtendedAddressing(name), name);
+        }
+
+        for(String name : List.of("Standard", "Networked", "EDACS Standard", "EDACS Networked", "Narrowband",
+            "Narrowband EA", "EDACS Narrowband Networked", "SCAT", ""))
+        {
+            assertFalse(RadioReferenceDecoder.isExtendedAddressing(name), name);
+        }
+
+        assertFalse(RadioReferenceDecoder.isExtendedAddressing(null));
     }
 }

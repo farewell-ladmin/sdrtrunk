@@ -1,6 +1,6 @@
 /*
  * *****************************************************************************
- * Copyright (C) 2014-2025 Dennis Sheirer
+ * Copyright (C) 2014-2026 Dennis Sheirer
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -29,10 +29,11 @@ import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.log.EventLogType;
 import io.github.dsheirer.module.log.config.EventLogConfiguration;
 import io.github.dsheirer.playlist.PlaylistManager;
-import io.github.dsheirer.preference.UserPreferences;
+import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.record.RecorderType;
 import io.github.dsheirer.record.config.RecordConfiguration;
 import io.github.dsheirer.source.config.SourceConfiguration;
@@ -53,15 +54,12 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import org.controlsfx.control.ToggleSwitch;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * EDACS channel configuration editor
  */
 public class EDACSConfigurationEditor extends ChannelConfigurationEditor
 {
-    private final static Logger mLog = LoggerFactory.getLogger(EDACSConfigurationEditor.class);
     private TitledPane mAuxDecoderPane;
     private TitledPane mDecoderPane;
     private TitledPane mEventLogPane;
@@ -72,15 +70,15 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
     private EventLogConfigurationEditor mEventLogConfigurationEditor;
     private RecordConfigurationEditor mRecordConfigurationEditor;
     private TextArea mLcnFrequencyEditor;
-    private ComboBox<DecodeConfigEDACS.VoiceMode> mVoiceModeComboBox;
+    private ComboBox<VoiceMode> mVoiceModeComboBox;
     private Spinner<Integer> mTrafficChannelPoolSizeSpinner;
     private TextField mVoiceMarkerTextField;
     private ToggleSwitch mEskButton;
 
     public EDACSConfigurationEditor(PlaylistManager playlistManager, TunerManager tunerManager,
-                                     UserPreferences userPreferences, IFilterProcessor filterProcessor)
+                                     Settings settings, IFilterProcessor filterProcessor)
     {
-        super(playlistManager, tunerManager, userPreferences, filterProcessor);
+        super(playlistManager, tunerManager, settings, filterProcessor);
         getTitledPanesBox().getChildren().add(getSourcePane());
         getTitledPanesBox().getChildren().add(getDecoderPane());
         getTitledPanesBox().getChildren().add(getAuxDecoderPane());
@@ -110,7 +108,7 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         if(mDecoderPane == null)
         {
             mDecoderPane = new TitledPane();
-            mDecoderPane.setText("Decoder: EDACS");
+            mDecoderPane.setText("Decoder: EDACS Extended Addressing");
             mDecoderPane.setExpanded(false);
 
             VBox vbox = new VBox(5);
@@ -165,9 +163,8 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
 
             vbox.getChildren().add(voiceGrid);
 
-            Label scopeLabel = new Label("Tested on EDACS Extended Addressing (EA) with ProVoice voice only. Standard/Networked " +
-                "addressing, analog voice and narrowband are untested. The voice marker default is from one system and " +
-                "may differ on others.");
+            Label scopeLabel = new Label("For EDACS Extended Addressing (EA) systems. EDACS Standard, Networked and " +
+                "narrowband systems are not supported.");
             scopeLabel.setWrapText(true);
             scopeLabel.setPadding(new Insets(8, 0, 0, 0));
             vbox.getChildren().add(scopeLabel);
@@ -178,12 +175,12 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         return mDecoderPane;
     }
 
-    private ComboBox<DecodeConfigEDACS.VoiceMode> getVoiceModeComboBox()
+    private ComboBox<VoiceMode> getVoiceModeComboBox()
     {
         if(mVoiceModeComboBox == null)
         {
             mVoiceModeComboBox = new ComboBox<>();
-            mVoiceModeComboBox.getItems().addAll(DecodeConfigEDACS.VoiceMode.values());
+            mVoiceModeComboBox.getItems().addAll(VoiceMode.values());
             mVoiceModeComboBox.getSelectionModel().select(DecodeConfigEDACS.VOICE_MODE_DEFAULT);
             mVoiceModeComboBox.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
@@ -199,14 +196,12 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
             mVoiceMarkerTextField = new TextField();
             mVoiceMarkerTextField.setPrefColumnCount(4);
             mVoiceMarkerTextField.setPromptText("none");
-            mVoiceMarkerTextField.setTooltip(new javafx.scene.control.Tooltip(
-                    "16-bit marker (4 hex digits) carried by every ProVoice voice frame on this system. Frames without " +
-                    "it are signalling and are not played. Leave empty to play every frame, then read the MARKER " +
-                    "value from the traffic channel's decoded messages to find it."));
-            //Up to 4 hex digits
+            mVoiceMarkerTextField.setTooltip(new Tooltip("Marker value (4 hex digits) of this system's ProVoice voice " +
+                "frames. Frames without it are not played. Leave empty to play every frame."));
             mVoiceMarkerTextField.setTextFormatter(new TextFormatter<String>(change ->
-                    change.getControlNewText().matches("[0-9a-fA-F]{0,4}") ? change : null));
-            mVoiceMarkerTextField.textProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+                change.getControlNewText().matches("[0-9a-fA-F]{0,4}") ? change : null));
+            mVoiceMarkerTextField.textProperty()
+                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
         }
 
         return mVoiceMarkerTextField;
@@ -217,10 +212,7 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         if(mEskButton == null)
         {
             mEskButton = new AccessibleToggleSwitch();
-            mEskButton.setTooltip(new Tooltip(
-                    "Turn on for a system that uses EDACS Security Key (ESK). ESK changes the control channel " +
-                    "message types, not the voice. If the control channel decodes but no calls are followed, try " +
-                    "the other setting."));
+            mEskButton.setTooltip(new Tooltip("Turn on for a system that uses EDACS Security Key (ESK)"));
             mEskButton.selectedProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
         }
 
@@ -232,8 +224,7 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         if(mTrafficChannelPoolSizeSpinner == null)
         {
             mTrafficChannelPoolSizeSpinner = new Spinner<>();
-            mTrafficChannelPoolSizeSpinner.setTooltip(new javafx.scene.control.Tooltip(
-                    "Maximum simultaneous EDACS traffic channels. Lower values reduce CPU load on busy systems."));
+            mTrafficChannelPoolSizeSpinner.setTooltip(new Tooltip("Maximum number of traffic channels that can be created by the decoder"));
             mTrafficChannelPoolSizeSpinner.getStyleClass().add(Spinner.STYLE_CLASS_SPLIT_ARROWS_HORIZONTAL);
             SpinnerValueFactory<Integer> svf = new SpinnerValueFactory.IntegerSpinnerValueFactory(0,
                     DecodeConfigEDACS.TRAFFIC_CHANNEL_LIMIT_DEFAULT, DecodeConfigEDACS.TRAFFIC_CHANNEL_LIMIT_DEFAULT_EDACS);
@@ -308,8 +299,6 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         if(mEventLogConfigurationEditor == null)
         {
             List<EventLogType> types = new ArrayList<>();
-            //Same options as the P25 Phase 1, DMR and NXDN editors.  Traffic channels only log the TRAFFIC types
-            //(EventLogManager), so without them EDACS traffic channel events and messages could not be logged.
             types.add(EventLogType.CALL_EVENT);
             types.add(EventLogType.DECODED_MESSAGE);
             types.add(EventLogType.TRAFFIC_CALL_EVENT);
@@ -344,9 +333,11 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         {
             List<RecorderType> types = new ArrayList<>();
             types.add(RecorderType.BASEBAND);
+            types.add(RecorderType.DEMODULATED_BIT_STREAM);
             types.add(RecorderType.TRAFFIC_BASEBAND);
-            types.add(RecorderType.TRAFFIC_DEMODULATED_AUDIO);
+            types.add(RecorderType.TRAFFIC_DEMODULATED_BIT_STREAM);
             types.add(RecorderType.TRAFFIC_MBE_CALL_SEQUENCE);
+            types.add(RecorderType.TRAFFIC_DEMODULATED_AUDIO);
             mRecordConfigurationEditor = new RecordConfigurationEditor(types);
             mRecordConfigurationEditor.setDisable(true);
             mRecordConfigurationEditor.modifiedProperty()
@@ -398,9 +389,9 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
             config = new DecodeConfigEDACS();
         }
 
-        //Store as comma-separated: convert newlines to commas, strip whitespace
-        String text = mLcnFrequencyEditor.getText().trim();
-        String csv = text.replaceAll("[\\r\\n]+", ",").replaceAll("\\s", "");
+        //Each line is one LCN, and an empty line is an LCN without a frequency
+        String text = mLcnFrequencyEditor.getText().stripTrailing();
+        String csv = text.replaceAll("\\r?\\n", ",").replaceAll("\\s", "");
         config.setLcnFrequencies(csv);
         config.setVoiceMode(getVoiceModeComboBox().getSelectionModel().getSelectedItem());
         config.setTrafficChannelPoolSize(getTrafficChannelPoolSizeSpinner().getValue());
