@@ -1,4 +1,22 @@
-// Reference: OP25 tk_smartnet.py (boatbod/op25), MPT1327TrafficChannelManager
+/*
+ * *****************************************************************************
+ * Copyright (C) 2014-2026 Dennis Sheirer
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>
+ * ****************************************************************************
+ */
+
 package io.github.dsheirer.module.decode.moto;
 
 import io.github.dsheirer.controller.channel.Channel;
@@ -6,128 +24,174 @@ import io.github.dsheirer.controller.channel.ChannelEvent;
 import io.github.dsheirer.controller.channel.IChannelEventListener;
 import io.github.dsheirer.controller.channel.IChannelEventProvider;
 import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest;
+import io.github.dsheirer.health.CallOutcome;
+import io.github.dsheirer.health.CallOutcomes;
+import io.github.dsheirer.health.HealthRegistry;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.Role;
-import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import io.github.dsheirer.module.decode.event.IDecodeEventProvider;
 import io.github.dsheirer.module.decode.moto.channel.MotorolaTypeIIChannel;
-import io.github.dsheirer.module.decode.moto.message.MotorolaTypeIIMessage;
-import io.github.dsheirer.module.decode.moto.message.MotorolaTypeIIMessageType;
+import io.github.dsheirer.module.decode.moto.message.ChannelGrant;
+import io.github.dsheirer.module.decode.moto.message.GroupUpdate;
 import io.github.dsheirer.module.decode.traffic.TrafficChannelManager;
+import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
+/**
+ * Traffic channel manager for Motorola Type II.  Starts a traffic channel for each analog voice channel grant, from
+ * a pool, and keeps one call event for each call.  Modeled on MPT1327TrafficChannelManager.
+ *
+ * The calls are changed by the control channel, as it decodes grants and updates, and by the traffic channels, as
+ * each stops.  Those are different threads, so every method that reads or changes the calls is synchronized on this
+ * manager.
+ */
 public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager implements IDecodeEventProvider,
     IChannelEventListener, IChannelEventProvider
 {
-    private final static Logger mLog = LoggerFactory.getLogger(MotorolaTypeIITrafficChannelManager.class);
-
     public static final String CHANNEL_START_REJECTED = "CHANNEL START REJECTED";
     public static final String MAX_TRAFFIC_CHANNELS_EXCEEDED = "MAX TRAFFIC CHANNELS EXCEEDED";
     public static final String DIGITAL_VOICE_NOT_SUPPORTED = "DIGITAL VOICE NOT SUPPORTED";
-    public static final String ENCRYPTED = "ENCRYPTED";
-
-    private Queue<Channel> mAvailableTrafficChannelQueue = new ConcurrentLinkedQueue<>();
-    private List<Channel> mManagedTrafficChannels;
-    private Map<MotorolaTypeIIChannel,Channel> mAllocatedTrafficChannelMap = new ConcurrentHashMap<>();
-    private Map<MotorolaTypeIIChannel,DecodeEvent> mChannelGrantEventMap = new ConcurrentHashMap<>();
+    private static final String TRAFFIC_CHANNEL_GRANT = "Traffic Channel Grant";
+    private static final String GROUP_UPDATE = "Group Update";
     private static final long STALE_EVENT_THRESHOLD_MS = 3000; //Same as ChannelEventTracker
-    private TrafficChannelTeardownMonitor mTrafficChannelTeardownMonitor = new TrafficChannelTeardownMonitor();
+
+    private final Queue<Channel> mAvailableTrafficChannelQueue = new ConcurrentLinkedQueue<>();
+    private final Map<MotorolaTypeIIChannel,Channel> mAllocatedTrafficChannelMap = new HashMap<>();
+    private final Map<MotorolaTypeIIChannel,Call> mCallMap = new HashMap<>();
+    private final TrafficChannelTeardownMonitor mTrafficChannelTeardownMonitor = new TrafficChannelTeardownMonitor();
+    private final Channel mParentChannel;
+    private final String mPreferredTuner;
+    private List<Channel> mManagedTrafficChannels;
     private Listener<ChannelEvent> mChannelEventListener;
     private Listener<IDecodeEvent> mDecodeEventListener;
-    private final Bandplan mBandplan;
+    private CallOutcomes mCallOutcomes;
 
+    /**
+     * Call on a voice channel
+     * @param event for the call
+     * @param to talkgroup or radio that is called
+     * @param encrypted true if the call is flagged as encrypted
+     * @param digital true if the channel was granted for digital voice
+     * @param granted true if the call is from a channel grant, or false if it is from a group update for a call
+     * whose grant was not received
+     */
+    private record Call(DecodeEvent event, Identifier to, boolean encrypted, boolean digital, boolean granted)
+    {
+    }
+
+    /**
+     * Constructs an instance
+     * @param parentChannel that is the control channel
+     * @param decodeConfig for the traffic channels
+     */
     public MotorolaTypeIITrafficChannelManager(Channel parentChannel, DecodeConfigMotorolaTypeII decodeConfig)
     {
-        mBandplan = new Bandplan(decodeConfig.getBandplanType(),
-                decodeConfig.getObtBaseFrequency(), decodeConfig.getObtSpacing(), decodeConfig.getObtOffset());
+        mParentChannel = parentChannel;
+        mPreferredTuner = getPreferredTuner(parentChannel);
         createTrafficChannels(parentChannel, decodeConfig);
+        calls(); //The calls of this control channel are counted (node health reports)
+    }
+
+    /**
+     * Calls this control channel announced and what became of each, for node health reports, by traffic channel
+     * number.  A call is what this manager makes a channel grant event for.
+     */
+    private CallOutcomes calls()
+    {
+        if(mCallOutcomes == null)
+        {
+            mCallOutcomes = new CallOutcomes(HealthRegistry.getInstance().calls(mParentChannel));
+        }
+
+        return mCallOutcomes;
     }
 
     @Override
-    protected void processControlFrequencyUpdate(long previous, long current, Channel channel)
+    protected synchronized void processControlFrequencyUpdate(long previous, long current, Channel channel)
     {
-        MotorolaTypeIIChannel toRemove = null;
-
-        for(MotorolaTypeIIChannel ch : mAllocatedTrafficChannelMap.keySet())
+        //A traffic channel on the frequency that is now the control channel has ended
+        for(Map.Entry<MotorolaTypeIIChannel,Channel> entry : mAllocatedTrafficChannelMap.entrySet())
         {
-            if(ch.getDownlinkFrequency() == current)
+            if(entry.getKey().getDownlinkFrequency() == current)
             {
-                toRemove = ch;
+                broadcast(new ChannelEvent(entry.getValue(), ChannelEvent.Event.REQUEST_DISABLE));
                 break;
             }
         }
-
-        if(toRemove != null)
-        {
-            broadcast(new ChannelEvent(mAllocatedTrafficChannelMap.get(toRemove), ChannelEvent.Event.REQUEST_DISABLE));
-        }
     }
 
-    public void processChannelGrant(MotorolaTypeIIMessage message, IdentifierCollection identifierCollection,
-                                     MotorolaTypeIIChannel channel)
+    /**
+     * Processes a voice channel grant.  Starts a traffic channel for a clear analog call, and reports an encrypted or
+     * digital call without following it.
+     * @param message that grants the channel
+     * @param identifierCollection for the call
+     * @param channel that is granted
+     */
+    public synchronized void processChannelGrant(ChannelGrant message, IdentifierCollection identifierCollection,
+                                                 MotorolaTypeIIChannel channel)
     {
-        DecodeEvent existingEvent = getEventRemoveIfStale(channel, message.getTimestamp());
+        Call call = getCallRemoveIfStale(channel, message.getTimestamp());
+        Identifier to = getToIdentifier(identifierCollection);
+        String callOptions = message.getCallOptions();
 
-        if(existingEvent != null)
+        if(call != null)
         {
-            //A call that changes between clear and encrypted keeps its talkgroup, so that change is checked as well
-            if(isSameTalkgroup(identifierCollection, existingEvent.getIdentifierCollection()) &&
-                message.isEncrypted() == (existingEvent.getEventType() == DecodeEventType.CALL_GROUP_ENCRYPTED))
+            //A grant is repeated during a call.  The same call can change its call type, for example to an
+            //emergency.  A call that changes between clear and encrypted, or between analog and digital, is a
+            //different call to this manager: one of the two is followed and the other is not.
+            if(call.granted() && Objects.equals(call.to(), to) && call.encrypted() == message.isEncrypted() &&
+                call.digital() == message.isDigital())
             {
-                existingEvent.update(message.getTimestamp());
-                broadcast(existingEvent);
+                call.event().update(message.getTimestamp());
+                broadcast(call.event());
                 return;
             }
-            else if(mAllocatedTrafficChannelMap.containsKey(channel))
-            {
-                Channel trafficChannel = mAllocatedTrafficChannelMap.get(channel);
-                broadcast(new ChannelEvent(trafficChannel, ChannelEvent.Event.REQUEST_DISABLE));
-            }
+
+            end(channel, call, message.getTimestamp());
         }
 
         DecodeEvent grantEvent = DecodeEvent.builder(message.isEncrypted() ? DecodeEventType.CALL_GROUP_ENCRYPTED :
-                        DecodeEventType.CALL, message.getTimestamp())
-                .channel(channel)
-                .details(message.getCallOptions().isEmpty() ? "Traffic Channel Grant" :
-                        "Traffic Channel Grant " + message.getCallOptions())
-                .identifiers(identifierCollection)
-                .protocol(io.github.dsheirer.protocol.Protocol.MOTOROLA_TYPE_II)
-                .build();
+                DecodeEventType.CALL, message.getTimestamp())
+            .channel(channel)
+            .details(callOptions.isEmpty() ? TRAFFIC_CHANNEL_GRANT : TRAFFIC_CHANNEL_GRANT + " " + callOptions)
+            .identifiers(identifierCollection)
+            .protocol(Protocol.MOTOROLA_TYPE_II)
+            .build();
 
-        mChannelGrantEventMap.put(channel, grantEvent);
+        mCallMap.put(channel, new Call(grantEvent, to, message.isEncrypted(), message.isDigital(), true));
+        String callKey = CallOutcomes.key(channel.getChannelNumber(), 0);
 
         //Encrypted (SECURENET) voice is a 12 kbit/s digital signal that the analog decoder would play as noise, so
         //the call is reported and not followed.
         if(message.isEncrypted())
         {
-            grantEvent.setDetails(message.getCallOptions());
+            grantEvent.setDetails(callOptions);
+            calls().tally(callKey, true, CallOutcome.ENCRYPTED);
             broadcast(grantEvent);
             return;
         }
 
-        //Analog voice only.  Digital voice isn't decoded and the analog decoder would play it as noise, so a digital
+        //Analog voice only.  Digital voice is not decoded and the analog decoder would play it as noise, so a digital
         //call is reported and not followed.  To add it, start a traffic channel here for the digital grant and have
         //DecoderFactory.processMotorolaTypeII build the P25 Phase 1 decoder, decoder state and JMBE audio module
         //for that channel in place of the NBFM ones.  Untested: needs a recording of a digital call to work from.
-        if(message.getMessageType() == MotorolaTypeIIMessageType.DIGITAL_GROUP_GRANT ||
-            message.getMessageType() == MotorolaTypeIIMessageType.DIGITAL_PRIVATE_CALL)
+        if(message.isDigital())
         {
             grantEvent.setDetails(DIGITAL_VOICE_NOT_SUPPORTED);
+            calls().tally(callKey, true, CallOutcome.IGNORED);
             broadcast(grantEvent);
             return;
         }
@@ -135,6 +199,7 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
         if(channel.getDownlinkFrequency() == 0)
         {
             grantEvent.setDetails("Invalid Bandplan - No Frequency For Channel " + channel.getChannelNumber());
+            calls().tally(callKey, true, CallOutcome.NO_FREQUENCY);
             broadcast(grantEvent);
             return;
         }
@@ -144,60 +209,115 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
         if(trafficChannel == null)
         {
             grantEvent.setDetails(MAX_TRAFFIC_CHANNELS_EXCEEDED);
+            calls().tally(callKey, true, CallOutcome.NO_RECORDER);
             broadcast(grantEvent);
             return;
         }
 
         SourceConfigTuner sourceConfig = new SourceConfigTuner();
         sourceConfig.setFrequency(channel.getDownlinkFrequency());
+        sourceConfig.setPreferredTuner(mPreferredTuner);
         trafficChannel.setSourceConfiguration(sourceConfig);
         mAllocatedTrafficChannelMap.put(channel, trafficChannel);
+
+        //Counted before the request: one no tuner can take is rejected while it is posted, and the rejection moves
+        //the call to noSource.
+        calls().tally(callKey, true, CallOutcome.RECORDED);
         getInterModuleEventBus().post(new ChannelStartProcessingRequest(trafficChannel, channel,
             identifierCollection, this));
 
         broadcast(grantEvent);
     }
 
-    public void processGroupUpdate(MotorolaTypeIIMessage message, MotorolaTypeIIChannel channel)
+    /**
+     * Processes a group call update, which is sent while a group call is in progress.  An update for the call on the
+     * channel keeps the event of the call current.  An update for another call means that the grant for that call
+     * was not received: the call that was on the channel has ended, and the new call is reported and not followed,
+     * because an update does not indicate if the call is analog or digital.
+     * @param message for the call
+     * @param channel of the call
+     */
+    public synchronized void processGroupUpdate(GroupUpdate message, MotorolaTypeIIChannel channel)
     {
-        DecodeEvent existingEvent = getEventRemoveIfStale(channel, message.getTimestamp());
+        Call call = getCallRemoveIfStale(channel, message.getTimestamp());
 
-        if(existingEvent != null)
+        if(call != null)
         {
-            existingEvent.update(message.getTimestamp());
-            broadcast(existingEvent);
+            if(Objects.equals(call.to(), message.getTalkgroup()) && call.encrypted() == message.isEncrypted())
+            {
+                call.event().update(message.getTimestamp());
+                broadcast(call.event());
+                return;
+            }
+
+            end(channel, call, message.getTimestamp());
+        }
+
+        String callOptions = message.getCallOptions();
+        DecodeEvent event = DecodeEvent.builder(message.isEncrypted() ? DecodeEventType.CALL_GROUP_ENCRYPTED :
+                DecodeEventType.CALL_IN_PROGRESS, message.getTimestamp())
+            .channel(channel)
+            .details(callOptions.isEmpty() ? GROUP_UPDATE : GROUP_UPDATE + " " + callOptions)
+            .identifiers(new IdentifierCollection(message.getIdentifiers()))
+            .protocol(Protocol.MOTOROLA_TYPE_II)
+            .build();
+
+        mCallMap.put(channel, new Call(event, message.getTalkgroup(), message.isEncrypted(), false, false));
+        broadcast(event);
+    }
+
+    /**
+     * Ends a call that another call has replaced on the channel, and stops its traffic channel.  The traffic channel
+     * returns to the pool when it has stopped.
+     * @param channel of the call
+     * @param call to end
+     * @param timestamp of the message for the call that replaces it
+     */
+    private void end(MotorolaTypeIIChannel channel, Call call, long timestamp)
+    {
+        mCallMap.remove(channel);
+        call.event().end(timestamp);
+        broadcast(call.event());
+        Channel trafficChannel = mAllocatedTrafficChannelMap.remove(channel);
+
+        if(trafficChannel != null)
+        {
+            broadcast(new ChannelEvent(trafficChannel, ChannelEvent.Event.REQUEST_DISABLE));
         }
     }
 
     /**
-     * Retrieves the grant event for the channel, removing it when it is stale relative to the timestamp, the same as
-     * P25TrafficChannelManager.getTrackerRemoveIfStale().  Only events without an allocated traffic channel (e.g. the
-     * start was rejected) are checked, since an allocated channel's event is ended when the channel stops.
+     * Retrieves the call on the channel, removing it when it is stale relative to the timestamp, the same as
+     * P25TrafficChannelManager.getTrackerRemoveIfStale().  Only calls without an allocated traffic channel (e.g. the
+     * start was rejected) are checked, since the call of an allocated channel is ended when the channel stops.
      */
-    private DecodeEvent getEventRemoveIfStale(MotorolaTypeIIChannel channel, long timestamp)
+    private Call getCallRemoveIfStale(MotorolaTypeIIChannel channel, long timestamp)
     {
-        DecodeEvent event = mChannelGrantEventMap.get(channel);
+        Call call = mCallMap.get(channel);
 
-        if(event != null && !mAllocatedTrafficChannelMap.containsKey(channel))
+        if(call != null && !mAllocatedTrafficChannelMap.containsKey(channel))
         {
+            DecodeEvent event = call.event();
             long lastUpdate = event.getTimeEnd() > 0 ? event.getTimeEnd() : event.getTimeStart();
 
             if(timestamp - lastUpdate > STALE_EVENT_THRESHOLD_MS)
             {
-                mChannelGrantEventMap.remove(channel);
-                event = null;
+                mCallMap.remove(channel);
+                call = null;
             }
         }
 
-        return event;
+        return call;
     }
 
+    /**
+     * Creates the pool of traffic channels.
+     */
     private void createTrafficChannels(Channel parentChannel, DecodeConfigMotorolaTypeII decodeConfig)
     {
         List<Channel> trafficChannelList = new ArrayList<>();
-        int maxTrafficChannels = decodeConfig.getTrafficChannelPoolSize();
 
-        for(int x = 0; x < maxTrafficChannels; x++)
+        for(int x = 0; x < decodeConfig.getTrafficChannelPoolSize(); x++)
         {
             Channel trafficChannel = new Channel("T-" + parentChannel.getName(), Channel.ChannelType.TRAFFIC);
             trafficChannel.setAliasListName(parentChannel.getAliasListName());
@@ -213,6 +333,9 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
         mManagedTrafficChannels = Collections.unmodifiableList(trafficChannelList);
     }
 
+    /**
+     * Broadcasts the decode event to the registered listener.
+     */
     public void broadcast(DecodeEvent decodeEvent)
     {
         if(mDecodeEventListener != null)
@@ -258,35 +381,23 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
     }
 
     @Override
-    public void stop()
+    public synchronized void stop()
     {
         mAvailableTrafficChannelQueue.clear();
-        List<Channel> channels = new ArrayList<>(mAllocatedTrafficChannelMap.values());
 
-        for(Channel channel : channels)
+        for(Channel channel : new ArrayList<>(mAllocatedTrafficChannelMap.values()))
         {
-            mLog.debug("Stopping traffic channel: " + channel);
             broadcast(new ChannelEvent(channel, ChannelEvent.Event.REQUEST_DISABLE));
         }
     }
 
-    private boolean isSameTalkgroup(IdentifierCollection collection1, IdentifierCollection collection2)
-    {
-        Identifier toIdentifier1 = getToIdentifier(collection1);
-        Identifier toIdentifier2 = getToIdentifier(collection2);
-        return Objects.equals(toIdentifier1, toIdentifier2);
-    }
-
-    private Identifier getToIdentifier(IdentifierCollection collection)
+    /**
+     * Talkgroup or radio that is called, or null.
+     */
+    private static Identifier getToIdentifier(IdentifierCollection collection)
     {
         List<Identifier> identifiers = collection.getIdentifiers(Role.TO);
-
-        if(identifiers.size() >= 1)
-        {
-            return identifiers.get(0);
-        }
-
-        return null;
+        return identifiers.isEmpty() ? null : identifiers.get(0);
     }
 
     @Override
@@ -301,67 +412,80 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
         mDecodeEventListener = null;
     }
 
+    /**
+     * Monitors the traffic channels and returns each to the pool when it stops or when its start is rejected.
+     */
     public class TrafficChannelTeardownMonitor implements Listener<ChannelEvent>
     {
         @Override
-        public synchronized void receive(ChannelEvent channelEvent)
+        public void receive(ChannelEvent channelEvent)
         {
             Channel channel = channelEvent.getChannel();
 
-            if(channel.isTrafficChannel() && mManagedTrafficChannels.contains(channel))
+            //Channel events for every channel arrive here, on the thread of whichever channel is starting or
+            //stopping.  Only take the lock of the manager for one of its own traffic channels: a thread that is
+            //starting an unrelated channel must not wait for a lock that is held while this manager starts a call.
+            if(channel.isTrafficChannel() && mManagedTrafficChannels.contains(channel) &&
+                (channelEvent.getEvent() == ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP ||
+                 channelEvent.getEvent() == ChannelEvent.Event.NOTIFICATION_PROCESSING_START_REJECTED))
             {
-                switch(channelEvent.getEvent())
+                synchronized(MotorolaTypeIITrafficChannelManager.this)
                 {
-                    case NOTIFICATION_PROCESSING_STOP:
-                        final var toRemove = motoChannelForChannel(channel);
-
-                        if(toRemove != null)
-                        {
-                            mAllocatedTrafficChannelMap.remove(toRemove);
-                            mAvailableTrafficChannelQueue.add(channel);
-
-                            final var event = mChannelGrantEventMap.remove(toRemove);
-
-                            if(event != null)
-                            {
-                                event.end(System.currentTimeMillis());
-                                broadcast(event);
-                            }
-                        }
-                        break;
-                    case NOTIFICATION_PROCESSING_START_REJECTED:
-                        final var rejected = motoChannelForChannel(channel);
-
-                        if(rejected != null)
-                        {
-                            mAllocatedTrafficChannelMap.remove(rejected);
-                            mAvailableTrafficChannelQueue.add(channel);
-
-                            //Leave the event in place (as P25TrafficChannelManager does) so repeated grants for
-                            //this call update the event instead of recreating it and requesting another channel.
-                            final var event = mChannelGrantEventMap.get(rejected);
-
-                            if(event != null)
-                            {
-                                if(channelEvent.getDescription() != null)
-                                {
-                                    event.setDetails(channelEvent.getDescription() + " - " + event.getDetails());
-                                }
-                                else
-                                {
-                                    event.setDetails(CHANNEL_START_REJECTED + " - " + event.getDetails());
-                                }
-                                broadcast(event);
-                            }
-                        }
-                        break;
+                    process(channelEvent);
                 }
             }
         }
 
-        private MotorolaTypeIIChannel motoChannelForChannel(final Channel channel)
+        private void process(ChannelEvent channelEvent)
         {
-            for(final var entry : mAllocatedTrafficChannelMap.entrySet())
+            Channel channel = channelEvent.getChannel();
+
+            //Null when another call replaced the call of this traffic channel, which ended the call then
+            MotorolaTypeIIChannel allocated = getChannel(channel);
+
+            if(allocated != null)
+            {
+                mAllocatedTrafficChannelMap.remove(allocated);
+
+                if(channelEvent.getEvent() == ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP)
+                {
+                    Call call = mCallMap.remove(allocated);
+
+                    if(call != null)
+                    {
+                        call.event().end(System.currentTimeMillis());
+                        broadcast(call.event());
+                    }
+                }
+                else
+                {
+                    calls().rejected(CallOutcomes.key(allocated.getChannelNumber(), 0));
+
+                    //Leave the call in place (as P25TrafficChannelManager does) so repeated grants for this call
+                    //update the event instead of recreating it and requesting another channel.
+                    Call call = mCallMap.get(allocated);
+
+                    if(call != null)
+                    {
+                        call.event().setDetails((channelEvent.getDescription() != null ?
+                            channelEvent.getDescription() : CHANNEL_START_REJECTED) + " - " + call.event().getDetails());
+                        broadcast(call.event());
+                    }
+                }
+            }
+
+            if(!mAvailableTrafficChannelQueue.contains(channel))
+            {
+                mAvailableTrafficChannelQueue.add(channel);
+            }
+        }
+
+        /**
+         * Finds the Motorola Type II channel that the traffic channel is allocated to.
+         */
+        private MotorolaTypeIIChannel getChannel(Channel channel)
+        {
+            for(Map.Entry<MotorolaTypeIIChannel,Channel> entry : mAllocatedTrafficChannelMap.entrySet())
             {
                 if(entry.getValue() == channel)
                 {

@@ -28,6 +28,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.xml.JacksonXmlModule;
 import com.fasterxml.jackson.dataformat.xml.XmlMapper;
 import io.github.dsheirer.controller.channel.Channel;
+import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
+import io.github.dsheirer.module.decode.moto.type.BandplanType;
 import io.github.dsheirer.playlist.PlaylistManager;
 import io.github.dsheirer.playlist.PlaylistV2;
 import java.nio.file.Files;
