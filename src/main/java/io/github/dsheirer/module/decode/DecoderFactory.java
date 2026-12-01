@@ -70,6 +70,7 @@ import io.github.dsheirer.module.decode.lj1200.LJ1200Decoder;
 import io.github.dsheirer.module.decode.lj1200.LJ1200DecoderState;
 import io.github.dsheirer.module.decode.lj1200.LJ1200MessageFilter;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.EDACSAnalogTrafficDecoderState;
 import io.github.dsheirer.module.decode.edacs.EDACSDecoder;
 import io.github.dsheirer.module.decode.edacs.EDACSDecoderState;
 import io.github.dsheirer.module.decode.edacs.EDACSMessageFilter;
@@ -138,7 +139,6 @@ import io.github.dsheirer.module.decode.tait.Tait1200DecoderState;
 import io.github.dsheirer.module.decode.tait.Tait1200MessageFilter;
 import io.github.dsheirer.module.decode.traffic.TrafficChannelManager;
 import io.github.dsheirer.module.demodulate.fm.FMDemodulatorModule;
-import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.source.SourceType;
 import io.github.dsheirer.source.config.SourceConfigTunerMultipleFrequency;
@@ -616,7 +616,7 @@ public class DecoderFactory
                 //Analog traffic channel
                 DecodeConfigNBFM nbfmConfig = new DecodeConfigNBFM();
                 modules.add(new NBFMDecoder(nbfmConfig));
-                modules.add(new NBFMDecoderState(channel.getName(), nbfmConfig, false, Protocol.EDACS));
+                modules.add(new EDACSAnalogTrafficDecoderState(channel.getName(), nbfmConfig));
                 List<AbstractAudioFilter> filterList = new ArrayList<>();
                 filterList.add(new HighPassAudioFilter());
                 modules.add(new AudioModule(aliasList, 0, 60000, filterList));
