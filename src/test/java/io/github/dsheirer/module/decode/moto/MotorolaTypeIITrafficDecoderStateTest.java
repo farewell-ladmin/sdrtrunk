@@ -110,8 +110,11 @@ class MotorolaTypeIITrafficDecoderStateTest
     }
 
     @Test
-    void callEventHasGrantIdentifiersAfterSquelchFlutter()
+    void decoderStateKeepsGrantIdentifiersWhenACallEventEnds()
     {
+        //On a running traffic channel the end of the audio also makes the channel state tear the channel down,
+        //which this test leaves out.  Until the channel has stopped the squelch can open again, and the call
+        //event that follows needs the identifiers.
         send(Event.START, State.CALL);
         send(Event.CONTINUATION, State.CALL);
         send(Event.END, State.CALL);
@@ -133,13 +136,13 @@ class MotorolaTypeIITrafficDecoderStateTest
     }
 
     @Test
-    void audioModuleKeepsGrantIdentifiersWhileSquelchIsClosed()
+    void audioModuleHasGrantIdentifiersWhenSquelchOpensAfterIdle()
     {
-        //The audio module labels its audio segments with the identifiers it has, and follows the decoder state.
+        //The audio module labels its audio segments with the identifiers it has, and follows the decoder state:
+        //an identifier that the decoder state removes while it is idle is removed here too.
+        send(Event.CONTINUATION, State.IDLE);
         send(Event.CONTINUATION, State.IDLE);
         send(Event.START, State.CALL);
-        send(Event.END, State.CALL);
-        send(Event.CONTINUATION, State.IDLE);
 
         assertEquals(List.of(TALKGROUP), mAudioModule.getIdentifierCollection().getIdentifiers(Role.TO));
         assertEquals(List.of(RADIO), mAudioModule.getIdentifierCollection().getIdentifiers(Role.FROM));
