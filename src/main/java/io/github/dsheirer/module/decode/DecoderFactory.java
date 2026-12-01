@@ -81,11 +81,11 @@ import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDecoder;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDecoderState;
+import io.github.dsheirer.module.decode.moto.MotorolaTypeIIMessageFilter;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIAnalogAudioFilter;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIITrafficChannelManager;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIITrafficDecoderState;
 import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
-import io.github.dsheirer.module.decode.moto.type.BandplanType;
 import io.github.dsheirer.module.decode.ltrnet.DecodeConfigLTRNet;
 import io.github.dsheirer.module.decode.ltrnet.LTRNetDecoder;
 import io.github.dsheirer.module.decode.ltrnet.LTRNetDecoderState;
@@ -994,6 +994,9 @@ public class DecoderFactory
             case MDC1200:
                 filters.add(new MDCMessageFilter());
                 break;
+            case MOTOROLA_TYPE_II:
+                filters.add(new MotorolaTypeIIMessageFilter());
+                break;
             case MPT1327:
                 filters.add(new MPT1327MessageFilter());
                 break;
@@ -1186,12 +1189,9 @@ public class DecoderFactory
                     copyMoto.setBandplanType(originalMoto.getBandplanType());
                     copyMoto.setTrafficChannelPoolSize(originalMoto.getTrafficChannelPoolSize());
                     copyMoto.setAnalogDeemphasis(originalMoto.getAnalogDeemphasis());
-                    if(originalMoto.getBandplanType() == BandplanType.OBT)
-                    {
-                        copyMoto.setObtBaseFrequency(originalMoto.getObtBaseFrequency());
-                        copyMoto.setObtSpacing(originalMoto.getObtSpacing());
-                        copyMoto.setObtOffset(originalMoto.getObtOffset());
-                    }
+                    copyMoto.setObtBaseFrequency(originalMoto.getObtBaseFrequency());
+                    copyMoto.setObtSpacing(originalMoto.getObtSpacing());
+                    copyMoto.setObtOffset(originalMoto.getObtOffset());
                     return copyMoto;
                 default:
                     throw new IllegalArgumentException("Unrecognized decoder configuration type:" + config.getDecoderType());
