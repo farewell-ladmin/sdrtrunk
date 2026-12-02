@@ -67,8 +67,8 @@ public enum Protocol
     public static EnumSet<Protocol> TALKGROUP_PROTOCOLS = EnumSet.of(AM, APCO25, DMR, EDACS, FLEETSYNC, LTR, LTR_NET,
         MOTOROLA_TYPE_II, MPT1327, NBFM, NXDN, PASSPORT);
 
-    public static EnumSet<Protocol> RADIO_ID_PROTOCOLS = EnumSet.of(APCO25, DMR, FLEX, MDC1200, MOTOROLA_TYPE_II, NXDN,
-        PASSPORT, POCSAG);
+    public static EnumSet<Protocol> RADIO_ID_PROTOCOLS = EnumSet.of(APCO25, DMR, EDACS, FLEX, MDC1200, MOTOROLA_TYPE_II,
+        NXDN, PASSPORT, POCSAG);
 
     public static final EnumSet<Protocol> IDENTIFIER_FORMAT_PROTOCOLS = EnumSet.copyOf(TALKGROUP_PROTOCOLS);
 
